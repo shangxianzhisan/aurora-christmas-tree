@@ -22,10 +22,24 @@ export class GestureController {
     this.lastVideoTime = -1;
     this.rafId = null;
 
+    // Mode stability state
     this.candidateGesture = null;
     this.candidateFrames = 0;
-    this.activeGesture = null;
+    this.activeModeGesture = null; // 'fist' | 'open_palm' | null
+
+    // Edge-triggered pinch state (allows pinch -> release -> pinch to cycle photos!)
+    this.pinchArmed = true;
+    this.pinchFrames = 0;
+    this.releaseFrames = 0;
     this.lastPinchTime = 0;
+
+    // Victory / Peace sign (✌️) next-photo trigger
+    this.peaceFrames = 0;
+    this.lastPeaceTime = 0;
+
+    // Horizontal swipe history for flipping photos in focus mode
+    this.motionHistory = [];
+    this.lastSwipeTime = 0;
   }
 
   async start() {
@@ -33,7 +47,6 @@ export class GestureController {
     this._emitStatus('正在加载手势模型...', 'loading');
 
     try {
-      // Request webcam first
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: { width: 320, height: 240, facingMode: 'user' },
         audio: false,
@@ -41,7 +54,6 @@ export class GestureController {
       this.video.srcObject = this.stream;
       await this.video.play();
 
-      // Lazy-load MediaPipe Tasks Vision
       if (!this.handLandmarker) {
         const vision = await import(
           'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.17/+esm'
@@ -93,10 +105,19 @@ export class GestureController {
     this.video.srcObject = null;
     this.video.classList.remove('active');
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    this.activeGesture = null;
+    this._resetTrackingState();
+    this._emitStatus('未开启摄像头', 'idle');
+  }
+
+  _resetTrackingState() {
     this.candidateGesture = null;
     this.candidateFrames = 0;
-    this._emitStatus('未开启摄像头', 'idle');
+    this.activeModeGesture = null;
+    this.pinchArmed = true;
+    this.pinchFrames = 0;
+    this.releaseFrames = 0;
+    this.peaceFrames = 0;
+    this.motionHistory = [];
   }
 
   _emitStatus(text, state) {
@@ -119,11 +140,14 @@ export class GestureController {
     if (results.landmarks && results.landmarks.length > 0) {
       const lm = results.landmarks[0];
       this._drawLandmarks(lm);
-      const gesture = this._classifyGesture(lm);
-      this._handleGesture(gesture, lm);
+      this._processHand(lm);
     } else {
       this.candidateGesture = null;
       this.candidateFrames = 0;
+      this.pinchArmed = true;
+      this.pinchFrames = 0;
+      this.peaceFrames = 0;
+      this.motionHistory = [];
       this._emitStatus('未检测到手部', 'ready');
     }
   }
@@ -132,15 +156,18 @@ export class GestureController {
     return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
   }
 
-  _classifyGesture(lm) {
+  _processHand(lm) {
+    const now = performance.now();
+    const isFocusMode = this.callbacks.getMode ? this.callbacks.getMode() === 'focus' : false;
+
     const wrist = lm[0];
     const middleMcp = lm[9];
     const palmSize = Math.max(this._dist(wrist, middleMcp), 0.05);
-
     const pinchRatio = this._dist(lm[4], lm[8]) / palmSize;
 
     const fingerTips = [8, 12, 16, 20];
     const fingerPips = [6, 10, 14, 18];
+    const extended = [false, false, false, false];
     let extendedCount = 0;
     let avgTipRatio = 0;
 
@@ -148,65 +175,123 @@ export class GestureController {
       const tipD = this._dist(wrist, lm[fingerTips[i]]);
       const pipD = this._dist(wrist, lm[fingerPips[i]]);
       avgTipRatio += tipD / palmSize;
-      if (tipD > pipD * 1.08) extendedCount++;
+      if (tipD > pipD * 1.08) {
+        extended[i] = true;
+        extendedCount++;
+      }
     }
     avgTipRatio /= 4;
 
-    // 1. Pinch (thumb + index touching while at least one other finger is relaxed/open)
-    if (pinchRatio < 0.42 && extendedCount >= 1) {
-      return 'pinch';
-    }
-    // 2. Fist (all 4 fingers curled close to palm)
-    if (extendedCount === 0 || avgTipRatio < 1.18) {
-      return 'fist';
-    }
-    // 3. Open Palm (4 fingers extended)
-    if (extendedCount >= 3 && avgTipRatio > 1.55) {
-      return 'open_palm';
-    }
-    return 'neutral';
-  }
+    const isFist = extendedCount === 0 || avgTipRatio < 1.16;
+    const isPeace = extended[0] && extended[1] && !extended[2] && !extended[3] && pinchRatio > 0.48;
+    const isOpenPalm = extendedCount === 4 && avgTipRatio > 1.62 && pinchRatio > 0.56;
 
-  _handleGesture(gesture, lm) {
-    // Smooth horizontal hand movement rotates the 3D scene in open palm mode
-    if (gesture === 'open_palm' && this.callbacks.onHandMove) {
-      const normX = (0.5 - lm[9].x) * 2.0; // Mirrored feel
+    // 1. Edge-triggered Pinch (🤏 pinch -> release -> pinch cycles through all photos!)
+    if (!isFist && pinchRatio < 0.44 && extendedCount >= 1) {
+      this.pinchFrames++;
+      this.releaseFrames = 0;
+      if (this.pinchFrames >= 3 && this.pinchArmed && now - this.lastPinchTime > 700) {
+        this.pinchArmed = false;
+        this.lastPinchTime = now;
+        this.activeModeGesture = null;
+        this._emitStatus('🤏 捏合 · 切换/聚焦照片', 'active');
+        if (this.callbacks.onGesture) this.callbacks.onGesture('pinch');
+        return;
+      }
+      if (!this.pinchArmed) {
+        this._emitStatus('🤏 松开再捏可切下一张', 'active');
+      }
+      return;
+    } else if (pinchRatio > 0.54) {
+      this.pinchFrames = 0;
+      this.releaseFrames++;
+      if (this.releaseFrames >= 3) {
+        this.pinchArmed = true;
+      }
+    }
+
+    // 2. Victory / Peace Sign (✌️) -> Next photo
+    if (isPeace) {
+      this.peaceFrames++;
+      if (this.peaceFrames >= 5 && now - this.lastPeaceTime > 900) {
+        this.lastPeaceTime = now;
+        this.peaceFrames = 0;
+        this.activeModeGesture = null;
+        this._emitStatus('✌️ 比耶 · 下一张照片', 'active');
+        if (this.callbacks.onGesture) this.callbacks.onGesture('next_photo');
+      }
+      return;
+    } else {
+      this.peaceFrames = 0;
+    }
+
+    // 3. Horizontal Swipe Detection in Focus Mode (👋 swipe left/right to flip photos)
+    const mirrorX = 1.0 - lm[9].x; // 0 = left, 1 = right on mirrored screen
+    this.motionHistory.push({ x: mirrorX, t: now });
+    while (this.motionHistory.length > 0 && now - this.motionHistory[0].t > 280) {
+      this.motionHistory.shift();
+    }
+
+    if (isFocusMode && !isFist && this.motionHistory.length >= 4 && now - this.lastSwipeTime > 650) {
+      const first = this.motionHistory[0];
+      const dx = mirrorX - first.x;
+      if (Math.abs(dx) > 0.20) {
+        this.lastSwipeTime = now;
+        this.motionHistory = [];
+        this.candidateFrames = 0;
+        if (dx > 0) {
+          this._emitStatus('👉 挥手 · 下一张照片', 'active');
+          if (this.callbacks.onGesture) this.callbacks.onGesture('next_photo');
+        } else {
+          this._emitStatus('👈 挥手 · 上一张照片', 'active');
+          if (this.callbacks.onGesture) this.callbacks.onGesture('prev_photo');
+        }
+        return;
+      }
+    }
+
+    // 4. Fist (✊) and Open Palm (🖐️) Mode Transitions
+    let modeGesture = 'neutral';
+    if (isFist) {
+      modeGesture = 'fist';
+    } else if (isOpenPalm) {
+      modeGesture = 'open_palm';
+    }
+
+    // Smooth horizontal rotation when open palm in non-focus mode
+    if (modeGesture === 'open_palm' && !isFocusMode && this.callbacks.onHandMove) {
+      const normX = (0.5 - lm[9].x) * 2.0;
       if (Math.abs(normX) > 0.14) {
         this.callbacks.onHandMove(normX);
       }
     }
 
-    if (gesture === this.candidateGesture) {
+    if (modeGesture === this.candidateGesture) {
       this.candidateFrames++;
     } else {
-      this.candidateGesture = gesture;
+      this.candidateGesture = modeGesture;
       this.candidateFrames = 1;
     }
 
-    // Require 5 stable frames before switching mode
-    if (this.candidateFrames < 5) return;
+    // In focus mode, require a deliberate 12-frame (~0.4s) open palm hold before exiting photo view
+    // so relaxing fingers after a pinch won't accidentally exit focus mode!
+    const requiredFrames = isFocusMode && modeGesture === 'open_palm' ? 12 : 5;
+    if (this.candidateFrames < requiredFrames) return;
 
-    const labels = {
-      fist: '✊ 握拳 · 聚拢圣诞树',
-      open_palm: '🖐️ 张开手掌 · 星海爆散',
-      pinch: '🤏 捏合 · 聚焦放大照片',
-      neutral: '✋ 检测到手部',
-    };
-    this._emitStatus(labels[gesture] || '✋ 检测到手部', gesture === 'neutral' ? 'ready' : 'active');
-
-    if (gesture === 'pinch') {
-      const now = performance.now();
-      if (this.activeGesture !== 'pinch' && now - this.lastPinchTime > 1200) {
-        this.lastPinchTime = now;
-        this.activeGesture = 'pinch';
-        if (this.callbacks.onGesture) this.callbacks.onGesture('pinch');
+    if (modeGesture === 'fist') {
+      this._emitStatus('✊ 握拳 · 聚拢圣诞树', 'active');
+      if (this.activeModeGesture !== 'fist') {
+        this.activeModeGesture = 'fist';
+        if (this.callbacks.onGesture) this.callbacks.onGesture('fist');
       }
-      return;
-    }
-
-    if (gesture !== 'neutral' && gesture !== this.activeGesture) {
-      this.activeGesture = gesture;
-      if (this.callbacks.onGesture) this.callbacks.onGesture(gesture);
+    } else if (modeGesture === 'open_palm') {
+      this._emitStatus('🖐️ 张开手掌 · 星海爆散', 'active');
+      if (this.activeModeGesture !== 'open_palm' || isFocusMode) {
+        this.activeModeGesture = 'open_palm';
+        if (this.callbacks.onGesture) this.callbacks.onGesture('open_palm');
+      }
+    } else {
+      this._emitStatus(isFocusMode ? '👋 挥手/再捏合切图' : '✋ 检测到手部', 'ready');
     }
   }
 
