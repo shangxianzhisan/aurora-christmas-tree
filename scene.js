@@ -23,10 +23,43 @@ export class ChristmasScene {
       /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
       window.innerWidth < 768;
 
-    this.mode = 'tree'; // 'tree' | 'scatter' | 'focus'
+    this.mode = 'tree'; // 'tree' | 'scatter' | 'focus' | 'heart'
     this.morphValue = 0; // 0 = tree, 1 = scatter
     this.targetMorph = 0;
+    this.heartValue = 0; // 0 = normal, 1 = 3D beating heart
+    this.targetHeart = 0;
     this.focusedIndex = 0;
+
+    this.themeIndex = 0;
+    this.themes = [
+      {
+        key: 'aurora',
+        name: '极光翠绿',
+        aurora1: new THREE.Color('#24f7b4'),
+        aurora2: new THREE.Color('#18c6f0'),
+        aurora3: new THREE.Color('#9e5cff'),
+        tint: new THREE.Color('#ffffff'),
+        ring: new THREE.Color('#ffd675'),
+      },
+      {
+        key: 'sakura',
+        name: '樱粉浪漫',
+        aurora1: new THREE.Color('#ff7eb6'),
+        aurora2: new THREE.Color('#ffb3d9'),
+        aurora3: new THREE.Color('#9d6bff'),
+        tint: new THREE.Color('#ffbfd8'),
+        ring: new THREE.Color('#ff9ec7'),
+      },
+      {
+        key: 'frozen',
+        name: '冰雪幻蓝',
+        aurora1: new THREE.Color('#5ce1ff'),
+        aurora2: new THREE.Color('#8bb8ff'),
+        aurora3: new THREE.Color('#d0e8ff'),
+        tint: new THREE.Color('#b8e6ff'),
+        ring: new THREE.Color('#7ee8ff'),
+      },
+    ];
 
     this.handYawVelocity = 0;
     this.handTargetAzimuth = null;
@@ -40,15 +73,20 @@ export class ChristmasScene {
     this.polaroids = [];
     this.giftData = [];
     this.baubleData = [];
+    this.shootingStars = [];
+    this.fireworks = [];
+    this.shockwaves = [];
     this.customPhotoCount = 0;
 
     this._initRenderer();
     this._initCameraAndControls();
     this._initLights();
     this._initSkyAndAurora();
+    this._initShootingStars();
     this._initMountainsAndGround();
     this._initTreeParticles();
     this._initSpiralGarland();
+    this._initFloatingStardust();
     this._initBaubles();
     this._initStarTopper();
     this._initGiftBoxes();
@@ -247,6 +285,9 @@ export class ChristmasScene {
     // 3. Flowing Volumetric Aurora Borealis Ribbons
     this.auroraUniforms = {
       uTime: { value: 0 },
+      uCol1: { value: this.themes[0].aurora1.clone() },
+      uCol2: { value: this.themes[0].aurora2.clone() },
+      uCol3: { value: this.themes[0].aurora3.clone() },
     };
 
     const auroraShader = new THREE.ShaderMaterial({
@@ -267,43 +308,58 @@ export class ChristmasScene {
       fragmentShader: `
         varying vec2 vUv;
         uniform float uTime;
+        uniform vec3 uCol1;
+        uniform vec3 uCol2;
+        uniform vec3 uCol3;
 
-        float hash(float n) { return fract(sin(n) * 43758.5453123); }
-        float noise(float x) {
-          float i = floor(x);
-          float f = fract(x);
-          float u = f * f * (3.0 - 2.0 * f);
-          return mix(hash(i), hash(i + 1.0), u);
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        float noise2d(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise2d(p);
+            p = p * 2.04 + vec2(0.17, -0.11);
+            a *= 0.5;
+          }
+          return v;
         }
 
         void main() {
           float x = vUv.x;
           float y = vUv.y;
 
-          // Curtain vertical rays
-          float rays =
-            0.55 * sin(x * 34.0 + uTime * 0.6) +
-            0.35 * sin(x * 68.0 - uTime * 0.9) +
-            0.45 * noise(x * 26.0 + uTime * 0.35);
-          rays = smoothstep(-0.35, 1.15, rays);
+          // Silky organic curtain folds
+          float curtain = fbm(vec2(x * 7.5 + uTime * 0.09, y * 1.6 - uTime * 0.04));
+          float fineRays =
+            0.5 * sin(x * 42.0 + curtain * 5.0 + uTime * 0.55) +
+            0.5 * noise2d(vec2(x * 28.0 - uTime * 0.25, y * 2.2));
+          float shimmer = smoothstep(0.15, 0.92, curtain * 0.72 + fineRays * 0.45);
 
-          // Soft vertical envelope (brighter near bottom curtain rim, wispy top)
-          float vertFade = smoothstep(0.0, 0.22, y) * pow(1.0 - y, 1.55);
-          // Smooth horizontal fade at both ends
-          float horizFade = smoothstep(0.0, 0.16, x) * smoothstep(1.0, 0.84, x);
+          // Soft undulating bottom curtain edge
+          float bottomEdge = 0.08 + 0.14 * sin(x * 9.0 + uTime * 0.35) * 0.5 + 0.06 * curtain;
+          float vertFade = smoothstep(bottomEdge, bottomEdge + 0.20, y) * pow(1.0 - y, 1.45);
+          float horizFade = smoothstep(0.0, 0.15, x) * smoothstep(1.0, 0.85, x);
 
-          vec3 colEmerald = vec3(0.16, 0.96, 0.72);
-          vec3 colCyan    = vec3(0.10, 0.78, 0.95);
-          vec3 colViolet  = vec3(0.46, 0.34, 0.92);
+          vec3 col = mix(uCol1, uCol2, smoothstep(0.18, 0.56, y));
+          col = mix(col, uCol3, smoothstep(0.50, 0.92, y));
 
-          vec3 col = mix(colEmerald, colCyan, smoothstep(0.12, 0.58, y));
-          col = mix(col, colViolet, smoothstep(0.52, 0.95, y));
+          // Luminous lower rim
+          float rim = exp(-pow((y - (bottomEdge + 0.13)) * 9.5, 2.0)) * 0.85;
+          col += uCol1 * 1.05 * rim;
 
-          // Extra bright glowing lower edge
-          float rim = exp(-pow((y - 0.16) * 8.0, 2.0)) * 0.7;
-          col += vec3(0.22, 0.95, 0.76) * rim;
-
-          float alpha = (0.28 + 0.72 * rays) * vertFade * horizFade * 0.62;
+          float alpha = (0.24 + 0.76 * shimmer) * vertFade * horizFade * 0.72;
           gl_FragColor = vec4(col, alpha);
         }
       `,
@@ -336,6 +392,36 @@ export class ChristmasScene {
     createAuroraRibbon(112, 18, 12, 20, -48, 0.08);
     createAuroraRibbon(98, 14, -10, 24, -38, -0.35);
     createAuroraRibbon(115, 16, 14, 19, 44, Math.PI + 0.12);
+  }
+
+  _initShootingStars() {
+    // Occasional graceful shooting stars streaking across the winter night sky
+    const trailGeo = new THREE.BufferGeometry();
+    const positions = new Float32Array([0, 0, 0, -4.8, 1.6, 0]);
+    const colors = new Float32Array([1, 0.98, 0.88, 0.2, 0.75, 1.0]);
+    trailGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    trailGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    for (let i = 0; i < 3; i++) {
+      const mat = new THREE.LineBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+      });
+      const line = new THREE.Line(trailGeo.clone(), mat);
+      this.scene.add(line);
+      this.shootingStars.push({
+        line,
+        mat,
+        active: false,
+        cooldown: 2.0 + i * 3.8 + Math.random() * 3.0,
+        life: 0,
+        duration: 1.1,
+        startPos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+      });
+    }
   }
 
   _initMountainsAndGround() {
@@ -457,10 +543,22 @@ export class ChristmasScene {
     this.scene.add(ground);
   }
 
+  _sampleHeartPoint(scale = 0.32, yCenter = 6.9) {
+    // Parametric 3D volumetric heart surface + inner fill
+    const t = Math.random() * Math.PI * 2;
+    const fill = Math.pow(Math.random(), 0.35);
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
+    const depthEnvelope = Math.sqrt(Math.max(0.05, 1.0 - fill * fill * 0.55));
+    const hz = (Math.random() - 0.5) * 11.5 * depthEnvelope;
+    return [hx * scale * fill, yCenter + hy * scale * fill, hz * scale];
+  }
+
   _initTreeParticles() {
     const count = this.isMobile ? 4200 : 7200;
     const treePositions = new Float32Array(count * 3);
     const scatterPositions = new Float32Array(count * 3);
+    const heartPositions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
@@ -481,17 +579,19 @@ export class ChristmasScene {
       const y = 0.6 + (1.0 - u) * treeHeight;
       const heightRatio = (y - 0.6) / treeHeight;
 
-      // Tiered bough silhouette
-      const tierWave = 1.0 + 0.11 * Math.sin(heightRatio * Math.PI * 13.0);
-      const maxR = baseRadius * Math.pow(1.0 - heightRatio, 0.92) * tierWave;
+      // Lush tiered evergreen bough silhouette with gentle drooping branch tips
+      const tierPhase = (heightRatio * 8.5) % 1.0;
+      const tierWave = 0.86 + 0.24 * Math.pow(1.0 - tierPhase, 0.75);
+      const maxR = baseRadius * Math.pow(1.0 - heightRatio, 0.90) * tierWave;
 
-      // Concentrate particles mostly near outer shell for rich volume
-      const radialShell = 0.35 + 0.65 * Math.pow(Math.random(), 0.38);
+      // Concentrate particles near outer shell + warm inner glowing core
+      const radialShell = 0.28 + 0.72 * Math.pow(Math.random(), 0.36);
       const r = maxR * radialShell;
       const angle = Math.random() * Math.PI * 2;
+      const boughDroop = -0.26 * Math.pow(radialShell, 2.0) * (1.0 - heightRatio * 0.65);
 
       treePositions[i * 3] = Math.cos(angle) * r;
-      treePositions[i * 3 + 1] = y;
+      treePositions[i * 3 + 1] = y + boughDroop;
       treePositions[i * 3 + 2] = Math.sin(angle) * r;
 
       // Scatter galaxy target position
@@ -501,6 +601,12 @@ export class ChristmasScene {
       scatterPositions[i * 3] = sR * Math.sin(sPhi) * Math.cos(sTheta);
       scatterPositions[i * 3 + 1] = 6.5 + sR * Math.cos(sPhi) * 0.58;
       scatterPositions[i * 3 + 2] = sR * Math.sin(sPhi) * Math.sin(sTheta);
+
+      // 3D Beating Heart target position
+      const [hpx, hpy, hpz] = this._sampleHeartPoint(0.32, 7.0);
+      heartPositions[i * 3] = hpx;
+      heartPositions[i * 3 + 1] = hpy;
+      heartPositions[i * 3 + 2] = hpz;
 
       // Assign festive colors
       const pick = Math.random();
@@ -531,6 +637,7 @@ export class ChristmasScene {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(treePositions, 3));
     geo.setAttribute('aScatter', new THREE.BufferAttribute(scatterPositions, 3));
+    geo.setAttribute('aHeart', new THREE.BufferAttribute(heartPositions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
@@ -539,50 +646,71 @@ export class ChristmasScene {
       uniforms: {
         uTime: { value: 0 },
         uMorph: { value: 0 },
+        uHeart: { value: 0 },
+        uTint: { value: this.themes[0].tint.clone() },
         uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) },
       },
       vertexShader: `
         attribute vec3 aScatter;
+        attribute vec3 aHeart;
         attribute float aSize;
         attribute float aPhase;
         varying vec3 vColor;
         varying float vTwinkle;
+        varying float vHeart;
         uniform float uTime;
         uniform float uMorph;
+        uniform float uHeart;
+        uniform vec3 uTint;
         uniform float uPixelRatio;
 
         void main() {
-          vColor = color;
+          vHeart = uHeart;
+          vec3 heartCol = mix(vec3(1.0, 0.24, 0.48), vec3(1.0, 0.78, 0.88), fract(aPhase * 1.7));
+          vColor = mix(color * uTint, heartCol, uHeart * 0.88);
+
           float t = smoothstep(0.0, 1.0, uMorph);
+          float h = smoothstep(0.0, 1.0, uHeart);
 
           // Swirl rotation during explosion/assembly transition
           float swirlAngle = t * (1.8 + 0.6 * sin(aPhase)) + uTime * (0.12 * t);
-          vec3 mixed = mix(position, aScatter, t);
+          vec3 baseMixed = mix(position, aScatter, t);
 
           float cs = cos(swirlAngle * t);
           float sn = sin(swirlAngle * t);
-          vec3 pos = vec3(
-            mixed.x * cs - mixed.z * sn,
-            mixed.y + sin(uTime * 1.4 + aPhase) * (0.04 + 0.25 * t),
-            mixed.x * sn + mixed.z * cs
+          vec3 swirled = vec3(
+            baseMixed.x * cs - baseMixed.z * sn,
+            baseMixed.y + sin(uTime * 1.4 + aPhase) * (0.04 + 0.25 * t),
+            baseMixed.x * sn + baseMixed.z * cs
           );
 
-          vTwinkle = 0.68 + 0.32 * sin(uTime * 3.1 + aPhase * 3.0);
+          // Rhythmic gentle heartbeat pulse when in Heart mode
+          float beat = 1.0 + h * (0.065 * pow(max(0.0, sin(uTime * 3.6)), 4.0) + 0.025 * sin(uTime * 3.6));
+          vec3 heartCenter = vec3(0.0, 7.0, 0.0);
+          vec3 pulsedHeart = heartCenter + (aHeart - heartCenter) * beat;
+
+          vec3 pos = mix(swirled, pulsedHeart, h);
+
+          // Traveling wave sparkle racing up the tree
+          float wavePulse = 0.22 * exp(-pow(fract(pos.y * 0.085 - uTime * 0.35) - 0.5, 2.0) * 45.0);
+          vTwinkle = 0.68 + 0.32 * sin(uTime * 3.1 + aPhase * 3.0) + wavePulse;
+
           vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-          gl_PointSize = aSize * uPixelRatio * (1.0 + 0.24 * t) * (68.0 / -mvPosition.z);
+          gl_PointSize = aSize * uPixelRatio * (1.0 + 0.24 * t + 0.16 * h) * (68.0 / -mvPosition.z);
           gl_Position = projectionMatrix * mvPosition;
         }
       `,
       fragmentShader: `
         varying vec3 vColor;
         varying float vTwinkle;
+        varying float vHeart;
         void main() {
           float d = length(gl_PointCoord - vec2(0.5));
           if (d > 0.5) discard;
           float core = exp(-d * d * 26.0);
           float glow = pow(1.0 - d * 2.0, 2.2);
-          vec3 finalCol = vColor * (0.78 + 0.42 * core);
-          gl_FragColor = vec4(finalCol, (glow * 0.34 + core * 0.28) * vTwinkle);
+          vec3 finalCol = vColor * (0.78 + 0.48 * core);
+          gl_FragColor = vec4(finalCol, (glow * 0.36 + core * 0.30) * vTwinkle);
         }
       `,
       transparent: true,
@@ -596,26 +724,28 @@ export class ChristmasScene {
   }
 
   _initSpiralGarland() {
-    // Luminous golden spiral ribbon wrapping the tree from bottom to top
-    const count = this.isMobile ? 1200 : 1900;
+    // Twin luminous spiral ribbons (gold + aurora cyan) wrapping the tree
+    const count = this.isMobile ? 1300 : 2100;
     const treePos = new Float32Array(count * 3);
     const scatterPos = new Float32Array(count * 3);
+    const heartPos = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
 
     const turns = 6.5;
     const height = 11.8;
-    const baseR = 4.82;
+    const baseR = 4.88;
     const goldBright = new THREE.Color('#ffea9f');
     const goldRich = new THREE.Color('#f5b942');
+    const cyanRibbon = new THREE.Color('#6ef7e8');
 
     for (let i = 0; i < count; i++) {
       const u = i / count;
-      const strand = i % 2 === 0 ? 0 : Math.PI;
-      const angle = u * Math.PI * 2 * turns + strand * 0.12;
-      const jitter = (Math.random() - 0.5) * 0.22;
-      const y = 0.85 + u * height + jitter * 0.6;
+      const isSecondStrand = i % 3 === 0;
+      const angle = u * Math.PI * 2 * turns + (isSecondStrand ? Math.PI : 0);
+      const jitter = (Math.random() - 0.5) * 0.20;
+      const y = 0.85 + u * height + jitter * 0.5;
       const r = baseR * Math.pow(1.0 - u, 0.9) + jitter;
 
       treePos[i * 3] = Math.cos(angle) * r;
@@ -629,7 +759,15 @@ export class ChristmasScene {
       scatterPos[i * 3 + 1] = 6.8 + Math.sin(ringA) * 3.8 + (Math.random() - 0.5) * 2.2;
       scatterPos[i * 3 + 2] = Math.sin(ringA) * ringR;
 
-      const c = goldRich.clone().lerp(goldBright, Math.random());
+      // In heart mode, outlines a crisp glowing outer heart contour
+      const ht = u * Math.PI * 2;
+      const hx = 16 * Math.pow(Math.sin(ht), 3) * 0.345;
+      const hy = (13 * Math.cos(ht) - 5 * Math.cos(2 * ht) - 2 * Math.cos(3 * ht) - Math.cos(4 * ht)) * 0.345;
+      heartPos[i * 3] = hx + (Math.random() - 0.5) * 0.25;
+      heartPos[i * 3 + 1] = 7.0 + hy + (Math.random() - 0.5) * 0.25;
+      heartPos[i * 3 + 2] = (Math.random() - 0.5) * 1.1;
+
+      const c = isSecondStrand ? cyanRibbon : goldRich.clone().lerp(goldBright, Math.random());
       colors[i * 3] = c.r;
       colors[i * 3 + 1] = c.g;
       colors[i * 3 + 2] = c.b;
@@ -641,12 +779,61 @@ export class ChristmasScene {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(treePos, 3));
     geo.setAttribute('aScatter', new THREE.BufferAttribute(scatterPos, 3));
+    geo.setAttribute('aHeart', new THREE.BufferAttribute(heartPos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
     geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
 
     this.garlandPoints = new THREE.Points(geo, this.treeParticleMat);
     this.scene.add(this.garlandPoints);
+  }
+
+  _initFloatingStardust() {
+    // Rising golden fairy-dust motes & swirling ground halo ring around the gifts
+    const count = this.isMobile ? 220 : 380;
+    const positions = new Float32Array(count * 3);
+    const meta = [];
+
+    for (let i = 0; i < count; i++) {
+      const isGroundRing = i < count * 0.45;
+      const angle = Math.random() * Math.PI * 2;
+      const radius = isGroundRing
+        ? 5.05 + (Math.random() - 0.5) * 0.75
+        : 1.2 + Math.random() * 5.8;
+      const y = isGroundRing ? 0.05 + Math.random() * 0.45 : 0.4 + Math.random() * 13.5;
+
+      positions[i * 3] = Math.cos(angle) * radius;
+      positions[i * 3 + 1] = y;
+      positions[i * 3 + 2] = Math.sin(angle) * radius;
+      meta.push({ isGroundRing, angle, radius, speed: 0.25 + Math.random() * 0.55, phase: Math.random() * Math.PI * 2 });
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.stardustPositions = positions;
+    this.stardustMeta = meta;
+
+    const dustCanvas = document.createElement('canvas');
+    dustCanvas.width = 64;
+    dustCanvas.height = 64;
+    const ctx = dustCanvas.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+    g.addColorStop(0, 'rgba(255, 250, 220, 1)');
+    g.addColorStop(0.35, 'rgba(255, 215, 110, 0.65)');
+    g.addColorStop(1, 'rgba(255, 180, 60, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.36,
+      map: new THREE.CanvasTexture(dustCanvas),
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    this.stardustPoints = new THREE.Points(geo, mat);
+    this.scene.add(this.stardustPoints);
   }
 
   _initBaubles() {
@@ -720,37 +907,45 @@ export class ChristmasScene {
     extrudeGeo.center();
 
     const starMat = new THREE.MeshStandardMaterial({
-      color: '#fff2b2',
-      emissive: '#ffca57',
-      emissiveIntensity: 1.45,
-      roughness: 0.15,
-      metalness: 0.6,
+      color: '#fff6cc',
+      emissive: '#ffd25a',
+      emissiveIntensity: 1.25,
+      roughness: 0.14,
+      metalness: 0.72,
     });
     this.starMesh = new THREE.Mesh(extrudeGeo, starMat);
     this.starGroup.add(this.starMesh);
 
-    // Radiant star-flare halo sprite
+    // Delicate 8-ray crystalline starburst flare (keeps 5-pointed star outline sharp)
     const flareCanvas = document.createElement('canvas');
     flareCanvas.width = 256;
     flareCanvas.height = 256;
     const fctx = flareCanvas.getContext('2d');
-    const grad = fctx.createRadialGradient(128, 128, 4, 128, 128, 124);
-    grad.addColorStop(0, 'rgba(255, 252, 230, 1)');
-    grad.addColorStop(0.22, 'rgba(255, 220, 120, 0.72)');
-    grad.addColorStop(0.55, 'rgba(255, 185, 70, 0.18)');
+    const grad = fctx.createRadialGradient(128, 128, 6, 128, 128, 118);
+    grad.addColorStop(0, 'rgba(255, 250, 220, 0.72)');
+    grad.addColorStop(0.25, 'rgba(255, 214, 110, 0.36)');
+    grad.addColorStop(0.6, 'rgba(255, 185, 70, 0.08)');
     grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     fctx.fillStyle = grad;
     fctx.fillRect(0, 0, 256, 256);
 
-    // Cross flare beams
-    fctx.strokeStyle = 'rgba(255, 244, 196, 0.55)';
-    fctx.lineWidth = 3;
-    fctx.beginPath();
-    fctx.moveTo(128, 12);
-    fctx.lineTo(128, 244);
-    fctx.moveTo(12, 128);
-    fctx.lineTo(244, 128);
-    fctx.stroke();
+    // Fine 4-axis starburst rays
+    const drawRay = (angle, len, width, alpha) => {
+      fctx.save();
+      fctx.translate(128, 128);
+      fctx.rotate(angle);
+      const rg = fctx.createLinearGradient(0, -len, 0, len);
+      rg.addColorStop(0, 'rgba(255,244,196,0)');
+      rg.addColorStop(0.5, `rgba(255,246,208,${alpha})`);
+      rg.addColorStop(1, 'rgba(255,244,196,0)');
+      fctx.fillStyle = rg;
+      fctx.fillRect(-width * 0.5, -len, width, len * 2);
+      fctx.restore();
+    };
+    drawRay(0, 120, 3.2, 0.78);
+    drawRay(Math.PI / 2, 120, 3.2, 0.78);
+    drawRay(Math.PI / 4, 82, 2.0, 0.45);
+    drawRay(-Math.PI / 4, 82, 2.0, 0.45);
 
     const flareTex = new THREE.CanvasTexture(flareCanvas);
     const flareSprite = new THREE.Sprite(
@@ -761,7 +956,7 @@ export class ChristmasScene {
         depthWrite: false,
       })
     );
-    flareSprite.scale.set(3.8, 3.8, 1);
+    flareSprite.scale.set(4.4, 4.4, 1);
     this.starGroup.add(flareSprite);
 
     this.starGroup.position.set(0, 13.15, 0);
@@ -969,6 +1164,19 @@ export class ChristmasScene {
     const count = DEFAULT_MEMORIES.length;
     const cardGeo = new THREE.BoxGeometry(1.72, 2.05, 0.05);
 
+    // Shared warm golden backlight aura texture for glowing floating Polaroids
+    const auraCanvas = document.createElement('canvas');
+    auraCanvas.width = 128;
+    auraCanvas.height = 128;
+    const actx = auraCanvas.getContext('2d');
+    const ag = actx.createRadialGradient(64, 64, 10, 64, 64, 62);
+    ag.addColorStop(0, 'rgba(255, 228, 150, 0.55)');
+    ag.addColorStop(0.5, 'rgba(255, 200, 110, 0.18)');
+    ag.addColorStop(1, 'rgba(255, 190, 90, 0)');
+    actx.fillStyle = ag;
+    actx.fillRect(0, 0, 128, 128);
+    const auraTex = new THREE.CanvasTexture(auraCanvas);
+
     for (let i = 0; i < count; i++) {
       const mem = DEFAULT_MEMORIES[i];
       const tex = this._createMemoryTexture(mem);
@@ -985,13 +1193,26 @@ export class ChristmasScene {
       const rimMat = new THREE.MeshStandardMaterial({
         color: '#f7e6c4',
         emissive: '#f5c76e',
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.48,
         roughness: 0.3,
       });
 
       const materials = [rimMat, rimMat, rimMat, rimMat, frontMat, rimMat];
       const mesh = new THREE.Mesh(cardGeo, materials);
       mesh.userData.polaroidIndex = i;
+
+      // Subtle warm golden aura behind each floating Polaroid
+      const aura = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: auraTex,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      aura.position.z = -0.08;
+      aura.scale.set(3.1, 3.4, 1);
+      mesh.add(aura);
 
       // Soft warm golden glow backing sprite
       const angle = (i / count) * Math.PI * 2;
@@ -1136,14 +1357,104 @@ export class ChristmasScene {
 
   setMode(newMode) {
     if (!['tree', 'scatter', 'focus'].includes(newMode)) return;
+    const prevMode = this.mode;
     this.mode = newMode;
-    this.targetMorph = newMode === 'tree' ? 0 : 1;
+    this.targetMorph = newMode === 'scatter' || newMode === 'focus' ? 1 : 0;
+    this.targetHeart = 0;
     this.controls.autoRotate = newMode !== 'focus';
     this.controls.autoRotateSpeed = newMode === 'scatter' ? 0.65 : 0.42;
+
+    if (prevMode !== newMode && newMode === 'scatter') {
+      this._spawnShockwave('#ffd875');
+      this.launchFirework();
+    }
 
     if (this.callbacks.onModeChange) {
       this.callbacks.onModeChange(newMode, this.getFocusedCaption());
     }
+  }
+
+  cycleTheme() {
+    this.themeIndex = (this.themeIndex + 1) % this.themes.length;
+    const t = this.themes[this.themeIndex];
+    this._spawnShockwave(t.ring.getStyle());
+    this.launchFirework();
+    return t.name;
+  }
+
+  _spawnShockwave(colorHex = '#ffd875') {
+    const geo = new THREE.RingGeometry(0.4, 0.72, 48);
+    geo.rotateX(-Math.PI / 2);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(geo, mat);
+    ring.position.set(0, 5.5, 0);
+    this.scene.add(ring);
+    this.shockwaves.push({ mesh: ring, mat, life: 0, duration: 1.15 });
+  }
+
+  launchFirework() {
+    const count = this.isMobile ? 75 : 130;
+    const positions = new Float32Array(count * 3);
+    const velocities = [];
+    const origin = new THREE.Vector3(
+      (Math.random() - 0.5) * 26,
+      14 + Math.random() * 10,
+      -18 - Math.random() * 18
+    );
+
+    const palettes = [
+      ['#ffdf7e', '#ff9f43', '#fff5d6'],
+      ['#ff7eb6', '#ff4d88', '#ffd6e8'],
+      ['#59f0c8', '#4fd1ff', '#e0fff9'],
+      ['#c084fc', '#f472b6', '#fde047'],
+    ];
+    const pal = palettes[Math.floor(Math.random() * palettes.length)];
+    const colors = new Float32Array(count * 3);
+
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = origin.x;
+      positions[i * 3 + 1] = origin.y;
+      positions[i * 3 + 2] = origin.z;
+
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const speed = 4.5 + Math.random() * 6.5;
+      velocities.push(
+        new THREE.Vector3(
+          speed * Math.sin(phi) * Math.cos(theta),
+          speed * Math.cos(phi),
+          speed * Math.sin(phi) * Math.sin(theta)
+        )
+      );
+
+      const c = new THREE.Color(pal[i % pal.length]);
+      colors[i * 3] = c.r;
+      colors[i * 3 + 1] = c.g;
+      colors[i * 3 + 2] = c.b;
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+    const mat = new THREE.PointsMaterial({
+      size: 0.42,
+      vertexColors: true,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const points = new THREE.Points(geo, mat);
+    this.scene.add(points);
+    this.fireworks.push({ points, geo, mat, positions, velocities, life: 0, duration: 1.7 });
   }
 
   cyclePhoto(delta) {
@@ -1220,17 +1531,27 @@ export class ChristmasScene {
     const dt = Math.min(this.clock.getDelta(), 0.05);
     this.elapsed += dt;
 
-    // Smooth morph interpolation
+    // Smooth morph & theme interpolation
     this.morphValue += (this.targetMorph - this.morphValue) * Math.min(1, dt * 3.2);
+    this.heartValue += (this.targetHeart - this.heartValue) * Math.min(1, dt * 3.0);
     const m = this.morphValue;
+    const h = this.heartValue;
+
+    const activeTheme = this.themes[this.themeIndex];
+    const themeLerp = Math.min(1, dt * 2.5);
+    this.auroraUniforms.uCol1.value.lerp(activeTheme.aurora1, themeLerp);
+    this.auroraUniforms.uCol2.value.lerp(activeTheme.aurora2, themeLerp);
+    this.auroraUniforms.uCol3.value.lerp(activeTheme.aurora3, themeLerp);
+    this.treeParticleMat.uniforms.uTint.value.lerp(activeTheme.tint, themeLerp);
 
     // Update shader uniforms
     this.starFieldMat.uniforms.uTime.value = this.elapsed;
     this.auroraUniforms.uTime.value = this.elapsed;
     this.groundMat.uniforms.uTime.value = this.elapsed;
-    this.groundMat.uniforms.uMorph.value = m;
+    this.groundMat.uniforms.uMorph.value = Math.max(m, h);
     this.treeParticleMat.uniforms.uTime.value = this.elapsed;
     this.treeParticleMat.uniforms.uMorph.value = m;
+    this.treeParticleMat.uniforms.uHeart.value = h;
 
     // Apply hand-gesture horizontal rotation when active
     if (Math.abs(this.handYawVelocity) > 0.0005 && this.mode !== 'focus') {
@@ -1240,12 +1561,53 @@ export class ChristmasScene {
       this.handYawVelocity *= 0.92;
     }
 
-    // Star topper animation
+    // Star topper animation (softly rises above heart in heart mode)
     this.starGroup.rotation.y = this.elapsed * 0.75;
-    this.starGroup.position.y = 13.15 + m * 1.4 + Math.sin(this.elapsed * 2.2) * 0.12;
-    const starScale = 1.0 + Math.sin(this.elapsed * 3.0) * 0.07;
+    this.starGroup.position.y = 13.15 + m * 1.4 + h * 1.1 + Math.sin(this.elapsed * 2.2) * 0.12;
+    const starScale = (1.0 + Math.sin(this.elapsed * 3.0) * 0.07) * (1.0 - h * 0.25);
     this.starGroup.scale.setScalar(starScale);
     this.starLight.intensity = 3.2 + Math.sin(this.elapsed * 2.8) * 0.45;
+
+    // Update expanding shockwaves
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life += dt;
+      const p = sw.life / sw.duration;
+      if (p >= 1) {
+        this.scene.remove(sw.mesh);
+        sw.mesh.geometry.dispose();
+        sw.mat.dispose();
+        this.shockwaves.splice(i, 1);
+      } else {
+        const s = 1 + p * 26;
+        sw.mesh.scale.set(s, s, s);
+        sw.mat.opacity = (1 - p) * (1 - p) * 0.85;
+      }
+    }
+
+    // Update 3D sky fireworks
+    for (let i = this.fireworks.length - 1; i >= 0; i--) {
+      const fw = this.fireworks[i];
+      fw.life += dt;
+      const p = fw.life / fw.duration;
+      if (p >= 1) {
+        this.scene.remove(fw.points);
+        fw.geo.dispose();
+        fw.mat.dispose();
+        this.fireworks.splice(i, 1);
+      } else {
+        for (let k = 0; k < fw.velocities.length; k++) {
+          const v = fw.velocities[k];
+          v.multiplyScalar(0.975);
+          v.y -= 3.8 * dt;
+          fw.positions[k * 3] += v.x * dt;
+          fw.positions[k * 3 + 1] += v.y * dt;
+          fw.positions[k * 3 + 2] += v.z * dt;
+        }
+        fw.geo.attributes.position.needsUpdate = true;
+        fw.mat.opacity = Math.max(0, 1 - Math.pow(p, 1.6));
+      }
+    }
 
     // Baubles morphing
     const dummy = new THREE.Object3D();
@@ -1300,6 +1662,55 @@ export class ChristmasScene {
         const s = 1.0 + m * 0.12;
         p.mesh.scale.lerp(new THREE.Vector3(s, s, s), Math.min(1, dt * 4.5));
         p.frontMat.emissiveIntensity = 0.12;
+      }
+    }
+
+    // Floating golden stardust motes & rotating ground ring
+    if (this.stardustPositions && this.stardustMeta) {
+      const sd = this.stardustPositions;
+      for (let i = 0; i < this.stardustMeta.length; i++) {
+        const item = this.stardustMeta[i];
+        if (item.isGroundRing) {
+          item.angle += dt * item.speed * 0.55;
+          const r = item.radius + m * 3.5;
+          sd[i * 3] = Math.cos(item.angle) * r;
+          sd[i * 3 + 1] = 0.08 + Math.sin(this.elapsed * 2.0 + item.phase) * 0.18 + m * 2.5;
+          sd[i * 3 + 2] = Math.sin(item.angle) * r;
+        } else {
+          sd[i * 3 + 1] += dt * item.speed * 0.75;
+          sd[i * 3] += Math.sin(this.elapsed * 0.9 + item.phase) * dt * 0.25;
+          if (sd[i * 3 + 1] > 14.5) {
+            sd[i * 3 + 1] = 0.3;
+          }
+        }
+      }
+      this.stardustPoints.geometry.attributes.position.needsUpdate = true;
+    }
+
+    // Periodic shooting stars streaking across the night sky
+    for (let i = 0; i < this.shootingStars.length; i++) {
+      const s = this.shootingStars[i];
+      if (!s.active) {
+        s.cooldown -= dt;
+        if (s.cooldown <= 0) {
+          s.active = true;
+          s.life = 0;
+          s.duration = 0.85 + Math.random() * 0.5;
+          s.startPos.set((Math.random() - 0.5) * 48, 22 + Math.random() * 14, -46 - Math.random() * 16);
+          s.vel.set(22 + Math.random() * 14, -(8 + Math.random() * 5), 0);
+          s.line.position.copy(s.startPos);
+        }
+      } else {
+        s.life += dt;
+        const p = s.life / s.duration;
+        if (p >= 1) {
+          s.active = false;
+          s.mat.opacity = 0;
+          s.cooldown = 3.5 + Math.random() * 5.5;
+        } else {
+          s.line.position.addScaledVector(s.vel, dt);
+          s.mat.opacity = Math.sin(p * Math.PI) * 0.92;
+        }
       }
     }
 
