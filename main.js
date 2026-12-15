@@ -193,6 +193,7 @@ btnFullscreen.addEventListener('click', () => {
 
 // 8. Hand Gesture Tracking Controller
 const gestureController = new GestureController(webcamVideo, handCanvas, {
+  getMode: () => christmasScene.mode,
   onStatus: (text, state) => {
     gestureStatus.textContent = text;
     gestureDot.className = 'status-dot';
@@ -209,10 +210,17 @@ const gestureController = new GestureController(webcamVideo, handCanvas, {
     } else if (gesture === 'pinch') {
       if (christmasScene.mode === 'focus') {
         christmasScene.cyclePhoto(1);
+        showToast(`🤏 下一张：${christmasScene.getFocusedCaption()}`);
       } else {
-        christmasScene.setMode('focus');
+        christmasScene.focusNearestPhoto();
+        showToast(`🤏 抓取照片：${christmasScene.getFocusedCaption()}`);
       }
-      showToast('🤏 捏合：聚焦放大照片');
+    } else if (gesture === 'next_photo') {
+      christmasScene.cyclePhoto(1);
+      showToast(`✨ 下一张：${christmasScene.getFocusedCaption()}`);
+    } else if (gesture === 'prev_photo') {
+      christmasScene.cyclePhoto(-1);
+      showToast(`✨ 上一张：${christmasScene.getFocusedCaption()}`);
     }
   },
   onHandMove: (normX) => {
