@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta property="og:title" content="Aurora Noël · 送你一颗 3D 极光圣诞树" />
+  <meta property="og:description" content="愿你岁岁常欢愉，年年皆胜意 ✨ 支持触控旋转、爆散星海与照片回忆" />
+  <title>Aurora Noël · 3D 粒子手势圣诞树</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Noto+Serif+SC:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- WebGL 3D Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- Top-Left Aurora Noël Header & Countdown -->
+  <header class="hud-header">
+    <div class="brand-badge">
+      <span class="badge-dot"></span>
+      <span>Aurora Noël</span>
+    </div>
+    <h1 class="main-title">Merry Christmas</h1>
+    <p class="subtitle" id="blessing-text" title="点击可自定义祝福语">愿你岁岁常欢愉，年年皆胜意</p>
+
+    <div class="countdown-row">
+      <div class="countdown-card" aria-label="圣诞节倒计时">
+        <div class="cd-item">
+          <span class="cd-num" id="cd-days">00</span>
+          <span class="cd-label">天</span>
+        </div>
+        <span class="cd-sep">:</span>
+        <div class="cd-item">
+          <span class="cd-num" id="cd-hours">00</span>
+          <span class="cd-label">时</span>
+        </div>
+        <span class="cd-sep">:</span>
+        <div class="cd-item">
+          <span class="cd-num" id="cd-mins">00</span>
+          <span class="cd-label">分</span>
+        </div>
+        <span class="cd-sep">:</span>
+        <div class="cd-item">
+          <span class="cd-num" id="cd-secs">00</span>
+          <span class="cd-label">秒</span>
+        </div>
+      </div>
+
+      <button class="pill-btn" id="btn-music" title="切换圣诞音乐盒">
+        <span class="icon-music" aria-hidden="true">♪</span>
+        <span id="music-label">音乐关</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Top-Right Action Toolbar -->
+  <nav class="hud-toolbar" aria-label="快捷操作">
+    <button class="glass-btn" id="btn-upload" title="上传自定义照片到相框">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+      <span>上传照片</span>
+    </button>
+    <button class="glass-btn" id="btn-camera" title="开启或关闭摄像头手势识别">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      <span id="camera-label">手势识别</span>
+    </button>
+    <button class="glass-btn icon-only" id="btn-fullscreen" title="全屏显示">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+    </button>
+  </nav>
+
+  <!-- Hidden File Input for Custom Photos -->
+  <input type="file" id="photo-input" accept="image/*" multiple hidden />
+
+  <!-- Right-Side Vertical Mode Controls -->
+  <aside class="mode-dock" aria-label="交互模式切换">
+    <button class="mode-btn active" data-mode="tree" id="mode-tree" title="握拳：聚拢圣诞树">
+      <span class="mode-emoji">🎄</span>
+      <span class="mode-text">圣诞树</span>
+    </button>
+    <button class="mode-btn" data-mode="scatter" id="mode-scatter" title="张开手掌：粒子星海爆散">
+      <span class="mode-emoji">✨</span>
+      <span class="mode-text">星海爆散</span>
+    </button>
+    <button class="mode-btn" data-mode="focus" id="mode-focus" title="捏合手指：聚焦放大照片">
+      <span class="mode-emoji">🖼️</span>
+      <span class="mode-text">聚焦相片</span>
+    </button>
+  </aside>
+
+  <!-- Photo Focus Navigation Arrows (Visible in Focus Mode) -->
+  <div class="focus-nav hidden" id="focus-nav">
+    <button class="focus-arrow" id="btn-prev-photo" title="上一张照片">‹</button>
+    <span class="focus-caption" id="focus-caption">冬日极光之约</span>
+    <button class="focus-arrow" id="btn-next-photo" title="下一张照片">›</button>
+    <button class="focus-close" id="btn-close-focus" title="退出放大">✕</button>
+  </div>
+
+  <!-- Bottom-Left Subtle Gesture Guide -->
+  <footer class="hud-hints">
+    <span class="hint-chip">✊ 握拳聚树</span>
+    <span class="hint-chip">🖐️ 张手爆散</span>
+    <span class="hint-chip">🤏 捏合看图</span>
+    <span class="hint-chip">🖱️ 拖拽旋转 / 点击相框</span>
+  </footer>
+
+  <!-- Bottom-Right Camera PiP Widget -->
+  <div class="pip-widget" id="pip-widget">
+    <div class="pip-viewport">
+      <video id="webcam-video" autoplay playsinline muted></video>
+      <canvas id="hand-canvas" width="240" height="160"></canvas>
+      <div class="pip-placeholder" id="pip-placeholder">
+        <span class="pip-icon">🖐️</span>
+        <span class="pip-tip">点击开启手势控制</span>
+      </div>
+    </div>
+    <div class="pip-status-bar">
+      <span class="status-dot" id="gesture-dot"></span>
+      <span class="status-text" id="gesture-status">未开启摄像头</span>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast"></div>
+
+  <!-- Loading Overlay -->
+  <div class="loader-overlay" id="loader">
+    <div class="loader-star">✦</div>
+    <p class="loader-text">正在点亮极光圣诞树...</p>
+  </div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
