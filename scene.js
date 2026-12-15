@@ -1156,6 +1156,21 @@ export class ChristmasScene {
     }
   }
 
+  focusNearestPhoto() {
+    if (this.polaroids.length === 0) return;
+    let bestIdx = this.focusedIndex;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.polaroids.length; i++) {
+      const d = this.polaroids[i].mesh.position.distanceTo(this.camera.position);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = i;
+      }
+    }
+    this.focusedIndex = bestIdx;
+    this.setMode('focus');
+  }
+
   getFocusedCaption() {
     return this.polaroids[this.focusedIndex]?.caption || '';
   }
