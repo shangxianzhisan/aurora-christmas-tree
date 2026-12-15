@@ -21,6 +21,8 @@
 <body>
   <!-- WebGL 3D Canvas Container -->
   <div id="canvas-container"></div>
+  <!-- Interactive Touch / Mouse Sparkle Trail -->
+  <canvas id="sparkle-canvas"></canvas>
 
   <!-- Top-Left Aurora Noël Header & Countdown -->
   <header class="hud-header">
@@ -63,13 +65,21 @@
 
   <!-- Top-Right Action Toolbar -->
   <nav class="hud-toolbar" aria-label="快捷操作">
+    <button class="glass-btn" id="btn-firework" title="放一朵极光烟花">
+      <span>🎆</span>
+      <span class="btn-label">烟花</span>
+    </button>
+    <button class="glass-btn" id="btn-theme" title="切换极光/樱粉/冰雪主题">
+      <span>🎨</span>
+      <span class="btn-label" id="theme-label">主题</span>
+    </button>
     <button class="glass-btn" id="btn-upload" title="上传自定义照片到相框">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-      <span>上传照片</span>
+      <span class="btn-label">上传照片</span>
     </button>
     <button class="glass-btn" id="btn-camera" title="开启或关闭摄像头手势识别">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
-      <span id="camera-label">手势识别</span>
+      <span class="btn-label" id="camera-label">手势识别</span>
     </button>
     <button class="glass-btn icon-only" id="btn-fullscreen" title="全屏显示">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
@@ -87,11 +97,11 @@
     </button>
     <button class="mode-btn" data-mode="scatter" id="mode-scatter" title="张开手掌：粒子星海爆散">
       <span class="mode-emoji">✨</span>
-      <span class="mode-text">星海爆散</span>
+      <span class="mode-text">星海</span>
     </button>
     <button class="mode-btn" data-mode="focus" id="mode-focus" title="捏合手指：聚焦放大照片">
       <span class="mode-emoji">🖼️</span>
-      <span class="mode-text">聚焦相片</span>
+      <span class="mode-text">相片</span>
     </button>
   </aside>
 
