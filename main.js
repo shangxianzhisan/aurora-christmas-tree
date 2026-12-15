@@ -17,9 +17,12 @@ const btnMusic = document.getElementById('btn-music');
 const musicLabel = document.getElementById('music-label');
 const btnUpload = document.getElementById('btn-upload');
 const photoInput = document.getElementById('photo-input');
+const btnFirework = document.getElementById('btn-firework');
+const btnTheme = document.getElementById('btn-theme');
 const btnCamera = document.getElementById('btn-camera');
 const cameraLabel = document.getElementById('camera-label');
 const btnFullscreen = document.getElementById('btn-fullscreen');
+const sparkleCanvas = document.getElementById('sparkle-canvas');
 
 const modeButtons = document.querySelectorAll('.mode-btn');
 const focusNav = document.getElementById('focus-nav');
@@ -137,6 +140,9 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '1') christmasScene.setMode('tree');
   if (e.key === '2') christmasScene.setMode('scatter');
   if (e.key === '3') christmasScene.setMode('focus');
+  if (e.key === ' ') {
+    christmasScene.launchFirework();
+  }
   if (e.key === 'Escape' && christmasScene.mode === 'focus') {
     christmasScene.setMode('scatter');
   }
@@ -147,6 +153,81 @@ window.addEventListener('keydown', (e) => {
     christmasScene.cyclePhoto(-1);
   }
 });
+
+// Fireworks & Theme Switcher Buttons
+btnFirework?.addEventListener('click', () => {
+  christmasScene.launchFirework();
+  setTimeout(() => christmasScene.launchFirework(), 260);
+  showToast('🎆 圣诞夜空烟花绽放 ✨');
+});
+
+btnTheme?.addEventListener('click', () => {
+  const themeName = christmasScene.cycleTheme();
+  showToast(`🎨 已切换主题：${themeName}`);
+});
+
+// Interactive Touch / Pointer Golden Stardust Trail
+if (sparkleCanvas) {
+  const sctx = sparkleCanvas.getContext('2d');
+  const sparkles = [];
+  const resizeSparkle = () => {
+    sparkleCanvas.width = window.innerWidth;
+    sparkleCanvas.height = window.innerHeight;
+  };
+  resizeSparkle();
+  window.addEventListener('resize', resizeSparkle);
+
+  const spawnSparkles = (x, y, count = 2) => {
+    const colors = ['#ffe9a6', '#59f0c8', '#ff9ec7', '#ffffff'];
+    for (let i = 0; i < count; i++) {
+      sparkles.push({
+        x: x + (Math.random() - 0.5) * 10,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: -0.4 - Math.random() * 1.1,
+        r: 1.5 + Math.random() * 2.4,
+        alpha: 1,
+        color: colors[Math.floor(Math.random() * colors.length)],
+      });
+    }
+    if (sparkles.length > 90) sparkles.splice(0, sparkles.length - 90);
+  };
+
+  window.addEventListener('pointermove', (e) => {
+    if (e.buttons > 0 || e.pointerType === 'touch') {
+      spawnSparkles(e.clientX, e.clientY, 2);
+    }
+  }, { passive: true });
+
+  const renderSparkles = () => {
+    requestAnimationFrame(renderSparkles);
+    if (sparkles.length === 0) {
+      sctx.clearRect(0, 0, sparkleCanvas.width, sparkleCanvas.height);
+      return;
+    }
+    sctx.clearRect(0, 0, sparkleCanvas.width, sparkleCanvas.height);
+    for (let i = sparkles.length - 1; i >= 0; i--) {
+      const p = sparkles[i];
+      p.x += p.vx;
+      p.y += p.vy;
+      p.alpha -= 0.028;
+      if (p.alpha <= 0) {
+        sparkles.splice(i, 1);
+      } else {
+        sctx.save();
+        sctx.globalAlpha = p.alpha;
+        sctx.fillStyle = p.color;
+        sctx.shadowColor = p.color;
+        sctx.shadowBlur = 8;
+        sctx.beginPath();
+        sctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        sctx.fill();
+        sctx.restore();
+      }
+    }
+  };
+  renderSparkles();
+}
 
 // 5. Custom Photo Upload (File Picker & Drag-and-Drop)
 btnUpload.addEventListener('click', () => photoInput.click());
@@ -241,16 +322,16 @@ async function toggleCamera() {
     pipWidget.classList.add('mobile-visible');
     btnCamera.classList.add('active');
     cameraLabel.textContent = '加载中...';
-    const ok = await gestureController.start();
-    if (ok) {
+    const result = await gestureController.start();
+    if (result?.ok) {
       cameraLabel.textContent = '关闭手势';
-      showToast('🖐️ 手势识别已启动：握拳聚树 / 张手爆散 / 捏合看图');
+      showToast('🖐️ 手势识别已启动：握拳聚树 / 张手爆散 / 捏合抓图');
     } else {
       btnCamera.classList.remove('active');
       cameraLabel.textContent = '手势识别';
       pipPlaceholder.classList.remove('hidden');
       pipWidget.classList.remove('mobile-visible');
-      showToast('未能开启摄像头，可直接触控或点底部按钮交互');
+      showToast(result?.reason || '未能开启摄像头，可直接触控或点底部按钮交互');
     }
   }
 }
